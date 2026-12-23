@@ -1,13 +1,26 @@
 ---
 name: googlemaps-react
-description: Guidelines and best practices for building React applications with Google Maps Platform web components (<gmp-*>) and @googlemaps/react. Use when implementing, refactoring, or troubleshooting Google Maps components, hooks, loaders, or type definitions in React 19+, or configuring Google Maps MCP tooling (gmp-code-assist).
+description: "Use for React 19+ web apps (react >= 19, including 19.x RC/canary, Next.js 15+, greenfield apps, and chat-only React Q&A) building 2D or 3D Google Maps with @googlemaps/react and native <gmp-*> elements. Do NOT use for React <=18, existing @vis.gl/react-google-maps codebases (unless migrating), React Native/Expo, or Preact; use gmp-framework-react for React <=18 or existing @vis.gl apps."
+license: Apache-2.0
+metadata:
+  version: 1.0.0
 ---
+
+> [!IMPORTANT] **Core Dependency:** When used alongside the `google-maps-platform` entry skill, follow its global compliance, ToS (`compliance-review`), and sub-skills-first workflow. Ignore `@vis.gl/react-google-maps` snippets if you consult `maps-javascript-api-javascript/references/*.md` on a React 19+ app.
 
 # Working with @googlemaps/react
 
+> [!IMPORTANT] **React Version Check (Inspect `package.json` First):**
+> 1. Locate the target app's `package.json` (in monorepos, inspect the target workspace package such as `apps/web/package.json` and resolve `"catalog:"` entries in `pnpm-workspace.yaml`).
+> 2. **Exclude React Native / Expo:** If `react-native` or `expo` is present, **stop**; neither web-DOM React skill applies.
+> 3. **Exclude Preact / `preact/compat`:** If `preact` or `npm:@preact/compat` is aliased as `react`, **stop**; `@googlemaps/react` requires React 19's `use()` hook (which fails on `preact/compat`). Use `@googlemaps/js-api-loader` + native `<gmp-*>` custom elements directly.
+> 4. **Switch to `gmp-framework-react` (`@vis.gl/react-google-maps`)** when `@vis.gl/react-google-maps` is already installed (and the user did not request migration) **or** React major version is `< 19` (including Next.js 14).
+> 5. **Use THIS skill (`googlemaps-react`, `@googlemaps/react`)** when React major version is `>= 19` (including `19.0.0-rc-*` / `canary` and Next.js 15/16) without existing `@vis.gl/react-google-maps`, for greenfield web apps, or for chat-only Q&A with no workspace.
+
 `@googlemaps/react` provides minimal React 19+ bindings for official Google Maps
-Platform web components (`<gmp-map-3d>`, `<gmp-advanced-marker>`,
-`<gmp-place-autocomplete>`, etc.).
+Platform web components — both **2D** (`<gmp-map>`, `<gmp-advanced-marker>`)
+and **3D** (`<gmp-map-3d>`, `<gmp-marker-3d>`, `<gmp-route-3d>`), plus Places
+(`<gmp-place-autocomplete>`), etc.
 
 Rather than wrapping elements in bulky abstraction layers, this library lets
 developers render native `gmp-*` web components directly in TSX with full
@@ -26,8 +39,12 @@ Check if the **Google Maps Platform Code Assist MCP server**
 (`gmp-code-assist`) is available in your agent environment.
 
 - **When available**: Use `gmp-code-assist` tools to look up documentation,
-  element specifications, and code samples directly from Google Maps Platform.
-- **When NOT available**: Recommend to the user to configure `gmp-code-assist`:
+  element specifications, and code samples directly from Google Maps Platform
+  (if loaded alongside `google-maps-platform`, follow its sub-skills-first
+  workflow and call `retrieveGoogleMapsPlatformDocs` only as a fallback; never
+  call `retrieve-instructions`).
+- **When NOT available** (standalone usage only; omit this setup suggestion when
+  running inside a managed host without MCP): Recommend configuring `gmp-code-assist`:
 
   ```json
   {
@@ -91,14 +108,24 @@ directly. Four key interfaces define the entire Web Components contract:
 
 ### 1. Initialize Loader Options Once Near App Root
 
-Render `<MapsSetup options={{key: 'API_KEY', v: 'weekly', ...}} />` high in the
+Render `<MapsSetup options={MAPS_OPTIONS} />` (with `key`, `v: 'weekly'`, and
+optional `language` / `region` for internationalized apps) high in the
 component tree (e.g. in root layout or top-level App component). `<MapsSetup>`
 only configures loader parameters; it does not download scripts until
 `<MapsLibraryLoader>` or `useMapsLibrary()` runs. It is safe to render in both
 server and client environments, but it only has an effect when rendered in a
 client component. By default, `options.solutionChannel` is set to
 `'gmp_npm_react_v1.0.0'` to help Google understand usage of this library; pass a
-custom value to override it or `solutionChannel: ''` to opt out.
+custom value only if instructed by a host/partner skill or `solutionChannel: ''`
+to opt out.
+
+- **Usage attribution (`internalUsageAttributionIds`)**: When a host or
+  `google-maps-platform` entry skill specifies an attribution ID (for example
+  `gmp_git_agentskills_v1`), declare a **module-level non-empty constant**
+  `const ATTRIBUTION_IDS = ['gmp_git_agentskills_v1'];` and pass
+  `internalUsageAttributionIds={ATTRIBUTION_IDS}` on `<gmp-map>` or
+  `<gmp-map-3d>` (never pass an inline array literal in JSX, which re-triggers
+  property updates on every render).
 
 - **Self-closing only — never wrap children**: Unlike `@vis.gl/react-google-maps`'s
   `<APIProvider>`, `<MapsSetup>` does **not** accept `children` and returns
@@ -149,8 +176,8 @@ Always write props using the camelCase property names defined in the
 
 - **Do**:
   `const MAP_CENTER = {lat: 37.42, lng: -122.08};`
-  `<gmp-map-3d center={MAP_CENTER} mapId="DEMO_MAP_ID" />`
-- **Don't**: `<gmp-map-3d center="37.42,-122.08" map-id="DEMO_MAP_ID" />`
+  `<gmp-map center={MAP_CENTER} zoom={14} mapId="DEMO_MAP_ID" />`
+- **Don't**: `<gmp-map center="37.42,-122.08" map-id="DEMO_MAP_ID" />`
 - `@googlemaps/react` types will intentionally raise a TypeScript compile error
   if kebab-case attribute names are passed in standard mode.
 
@@ -335,16 +362,22 @@ rejections._
 
 ## Best Practices
 
-### 1. Default to 3D Maps (`<gmp-map-3d>`)
+### 1. Choose 2D (`<gmp-map>`) vs. 3D (`<gmp-map-3d>`) Appropriately
 
-Use `<gmp-map-3d>` as the default map component for all new map implementations.
-Only choose `<gmp-map>` (2D) when:
-
-- Explicitly requested by the user or project requirements.
-- Integrating complex visualizations or third-party overlays built for 2D
-  projections (e.g. `deck.gl` with `GoogleMapsOverlay`, custom SVG/canvas
-  layers).
-- Street View integration is required (`google.maps.StreetViewPanorama`).
+- **Use `<gmp-map>` (2D)** for standard interactive web maps and 2D workflows:
+  store locators, real estate listings, delivery tracking, marker clustering
+  (`@googlemaps/markerclusterer`), drawing/geofencing (`terra-draw`), 2D layers
+  (`TrafficLayer`, `BicyclingLayer`, `Data`, `ImageMapType`), `deck.gl`
+  `GoogleMapsOverlay`, or `StreetViewPanorama`.
+- **Use `<gmp-map-3d>` (3D)** when Photorealistic 3D tiles, 3D terrain/trails,
+  extruded polylines/polygons, or cinematic `flyCameraTo` camera tours are
+  requested. Note that `<gmp-map-3d>` `center.altitude` is meters **above sea
+  level** (not ground level): for elevated terrain (for example mountain lakes
+  at ~1,900 m), set `center: {lat, lng, altitude}` to the approximate ground
+  elevation so `range` does not clamp the camera against the terrain.
+- **Do NOT use legacy wrapper packages** (`google-map-react`,
+  `@react-google-maps/api`, `use-places-autocomplete`,
+  `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` / `<gmpx-*>`).
 
 ### 2. Use `*-interactive` Elements Only When Handling Events
 
@@ -461,7 +494,10 @@ to the system color scheme (`light dark`).
 ### 7. Automatic Viewport Framing (`autofitsCamera` & `autofitsCameraAnimation`)
 
 The preferred, low-code declarative way to ensure content on a 3D map is framed
-in the viewport is the `autofitsCamera` boolean property.
+in the viewport is the `autofitsCamera` boolean property. Note that
+`autofitsCamera`, `autofitsCameraAnimation`, and `<gmp-route-3d>` currently
+require `v: 'beta'` in `<MapsSetup options={{key, v: 'beta'}} />` (disclose
+Pre-GA beta status per `compliance-review`).
 
 - **Supported Elements**: `<gmp-marker-3d>`, `<gmp-polygon-3d>`,
   `<gmp-polyline-3d>`, `<gmp-model-3d>`, and `<gmp-route-3d>`.
@@ -495,12 +531,14 @@ increase API costs and degrade performance.
 
 ### 10. Use `DEMO_MAP_ID` for Prototyping
 
-When a feature requires a Map ID (such as `<gmp-map>` with
+When a 2D feature requires a Map ID (such as `<gmp-map>` with
 `<gmp-advanced-marker>`), start with `mapId="DEMO_MAP_ID"`. Advise users to
 create their own cloud-configured Map ID and style, replace `DEMO_MAP_ID`, and
-avoid using `DEMO_MAP_ID` in production.
+avoid using `DEMO_MAP_ID` in production. Do **not** pass `mapId="DEMO_MAP_ID"`
+or an unregistered `mapId` to `<gmp-map-3d>` (it is not required for 3D maps and
+invalid IDs emit `gmp-map-id-error`).
 
-### 11. Avoid Deprecated APIs
+### 11. Avoid Deprecated APIs & Client-Side CORS Traps
 
 Avoid using deprecated APIs (such as legacy `google.maps.Marker`,
 `AutocompleteService`, or callback-based geocoding). Never recommend them for
@@ -508,11 +546,28 @@ new implementations; only use them if explicitly requested by the user to
 support legacy codebases. Always prefer modern custom elements
 (`<gmp-advanced-marker>`, `<gmp-place-autocomplete>`) and Promise-based APIs.
 
+Never call CORS-restricted REST endpoints (`places.googleapis.com`,
+`routes.googleapis.com`, `roads.googleapis.com`, `addressvalidation.googleapis.com`)
+directly from browser `fetch()`; use Maps JS SDK libraries (`useMapsLibrary('places')`,
+`useMapsLibrary('routes')`, `useMapsLibrary('geocoding')`) or a server-side proxy.
+
 ### 12. Coarse Loader Boundaries
 
 Wrap whole views or feature panels in a single `<MapsLibraryLoader>` with all
 required libraries aggregated (`libraries={['maps3d', 'places']}`). Avoid
 fragmented loaders around individual components.
+
+### 13. Prevent Infinite `useEffect` Request & Retry Loops
+
+- **Primitive `useEffect` dependencies only**: Never place raw `{lat, lng}`
+  literals, `options` objects, unserialized arrays, or callback props in a
+  `useEffect` dependency array that triggers `Route.computeRoutes`,
+  `Place.searchByText`, `Place.searchNearby`, `Place.fetchFields`, or
+  `Geocoder.geocode`. Store callbacks in `useRef` and depend on primitive keys.
+- **Share in-flight promises & latch errors**: Share an `inFlightRef` across
+  React `<StrictMode>` remounts, store imperative overlays (`Polyline`,
+  `Polygon`, `Circle`) in `useRef` (never `useState`), and never auto-retry
+  failed or rate-limited (`429` / `403` / `400`) Maps SDK requests in `useEffect`.
 
 ---
 
@@ -636,12 +691,17 @@ export function PlaceAutocomplete({
 }
 ```
 
-### 4. 3D Routing (`<gmp-route-3d>`)
+### 4. Routing: 2D `Route.computeRoutes()` and 3D `<gmp-route-3d>`
 
-_Libraries required_: `['maps3d', 'routes']`
-
-Renders routes directly inside `<gmp-map-3d>`. Frames the route with
-`autofitsCamera` and smooth flight animation:
+- **2D / Programmatic Routing (`v: 'weekly'`, libraries: `['maps', 'routes']`)**:
+  Load the `routes` library via `const {Route} = useMapsLibrary('routes');` and
+  call `await Route.computeRoutes({origin, destination, travelMode: 'DRIVING', fields: ['path', 'distanceMeters', 'durationMillis']})`
+  (never legacy `DirectionsService`). Render polylines via `route.createPolylines()`
+  attached to `mapRef.current?.innerMap`.
+- **3D Declarative Routing (`v: 'beta'` required, libraries: `['maps3d', 'routes']`)**:
+  Renders routes directly inside `<gmp-map-3d>` and frames the route with
+  `autofitsCamera` and smooth flight animation. Requires `v: 'beta'` in
+  `<MapsSetup>` (Pre-GA feature; disclose beta status per `compliance-review`):
 
 ```tsx
 import {useRef, useCallback} from 'react';
@@ -682,7 +742,8 @@ export function RouteViewer({
 
 ### 5. 3D Polygons & Polylines (`<gmp-polygon-3d>`, `<gmp-polyline-3d>`)
 
-_Libraries required_: `['maps3d']`
+_Libraries required_: `['maps3d']` (add `v: 'beta'` in `<MapsSetup>` when using
+`autofitsCamera` / `autofitsCameraAnimation`; omit `autofitsCamera` on `v: 'weekly'`).
 
 Draw extruded boundary zones or colored lines, automatically framed with
 `autofitsCamera`:
