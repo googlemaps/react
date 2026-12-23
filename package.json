@@ -1,6 +1,6 @@
 {
   "name": "@googlemaps/react",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "description": "A React library for using the Google Maps JavaScript API with web components.",
   "repository": {
